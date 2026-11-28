@@ -3,15 +3,16 @@ package controllers
 import (
 	"account_service/functions"
 	"account_service/models"
+	"account_service/observability"
 	"account_service/structs/requests"
 	"account_service/structs/responses"
 	"encoding/json"
 	"errors"
+	trace "github.com/msys/go-common/trace"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/beego/beego/v2/core/logs"
 	beego "github.com/beego/beego/v2/server/web"
 )
 
@@ -43,15 +44,14 @@ func (c *Customer_accountsController) AddCustomerAccount() {
 	var v requests.CreateCustomerAccountRequest
 	json.Unmarshal(c.Ctx.Input.RequestBody, &v)
 
-	if customer_, err := models.GetCustomerById(v.CustomerId); err != nil {
-		logs.Error("Error fetching customer: ", err)
+	if customer_, err := models.GetCustomerById(c.Ctx.Request.Context(), v.CustomerId); err != nil {
+
 		var resp = responses.CustomerAccountResponse{StatusCode: "500", StatusMessage: "Error creating customer account: " + err.Error(), Result: nil}
 		c.Ctx.Output.SetStatus(500)
+		observability.SetBusinessResult(c.Ctx.Request.Context(), resp.StatusCode, outcome(resp.StatusCode))
 		c.Data["json"] = resp
 	} else {
 
-		customerJson, _ := json.Marshal(customer_)
-		logs.Info("Customer fetched is ", string(customerJson))
 		customer := models.Customer_accounts{
 			AccountNumber: v.AccountNumber,
 			AccountAlias:  v.AccountAlias,
@@ -67,7 +67,8 @@ func (c *Customer_accountsController) AddCustomerAccount() {
 			ModifiedBy:    v.CreatedBy,
 			Active:        v.Active,
 		}
-		if _, err := models.AddCustomer_accounts(&customer); err == nil {
+		if _, err := models.AddCustomer_accounts(c.Ctx.Request.Context(), &customer); err == nil {
+			trace.Logger(c.Ctx.Request.Context(), observability.Service).Info("account created", "account_id", customer.CustomerAccountId)
 			c.Ctx.Output.SetStatus(200)
 			customerObj := responses.CustomerAccountResponseObj{
 				CustomerAccountId: customer.CustomerAccountId,
@@ -85,11 +86,13 @@ func (c *Customer_accountsController) AddCustomerAccount() {
 				StatusMessage: "Customer account created successfully",
 				Result:        &customerObj,
 			}
+			observability.SetBusinessResult(c.Ctx.Request.Context(), resp.StatusCode, outcome(resp.StatusCode))
 			c.Data["json"] = resp
 		} else {
-			logs.Error("Error adding customer account: ", err)
+
 			var resp = responses.CustomerAccountResponse{StatusCode: "500", StatusMessage: "Error creating customer account: " + err.Error(), Result: nil}
 			c.Ctx.Output.SetStatus(500)
+			observability.SetBusinessResult(c.Ctx.Request.Context(), resp.StatusCode, outcome(resp.StatusCode))
 			c.Data["json"] = resp
 		}
 	}
@@ -118,12 +121,12 @@ func (c *Customer_accountsController) DebitAccount() {
 	statusDesc := "Error debiting account"
 	result := responses.CustomerAccountResponseObj{}
 
-	if custAccount, err := models.GetCustomer_accountsById(id); err == nil {
-		logs.Info("About to validate amount ", amount, " against balance ", custAccount.Balance)
+	if custAccount, err := models.GetCustomer_accountsById(c.Ctx.Request.Context(), id); err == nil {
+
 		amountFloat, _ := strconv.ParseFloat(amount, 64)
 		modifiedByInt, _ := strconv.Atoi(modifiedBy)
 		if status, message := functions.ValidateAmount(amountFloat, custAccount.Balance); !status {
-			logs.Error("Validation error: ", message)
+
 			statusCode = "400"
 			statusDesc = message
 		} else {
@@ -133,11 +136,9 @@ func (c *Customer_accountsController) DebitAccount() {
 			custAccount.Balance = currentBalance - amountFloat
 			custAccount.DateModified = time.Now()
 			custAccount.ModifiedBy = modifiedByInt
-			logs.Info("Amount to debit is ", amountFloat)
-			logs.Info("Customer account before update is ", custAccount)
-			logs.Info("Current balance before debit is ", currentBalance)
-			logs.Info("New balance after debit will be ", custAccount.Balance)
-			if err := models.UpdateCustomer_accountsById(custAccount); err == nil {
+
+			if err := models.UpdateCustomer_accountsById(c.Ctx.Request.Context(), custAccount); err == nil {
+				trace.Logger(c.Ctx.Request.Context(), observability.Service).Info("account updated", "account_id", custAccount.CustomerAccountId)
 				accountHistory := models.Customer_account_history{
 					CustomerAccount: custAccount,
 					DebitAmount:     amountFloat,
@@ -149,13 +150,13 @@ func (c *Customer_accountsController) DebitAccount() {
 					ModifiedBy:      modifiedByInt,
 				}
 
-				if _, err := models.AddCustomer_account_history(&accountHistory); err != nil {
-					logs.Error("Error adding to account history: ", err)
+				if _, err := models.AddCustomer_account_history(c.Ctx.Request.Context(), &accountHistory); err != nil {
+
 					statusCode = "500"
 					statusDesc = "Error debiting account: " + err.Error()
 				} else {
-					logs.Info("Account history added successfully: ", accountHistory)
 
+					trace.Logger(c.Ctx.Request.Context(), observability.Service).Info("account history created", "account_id", custAccount.CustomerAccountId, "history_id", accountHistory.CustomerAccountHistoryId)
 					statusCode = "200"
 					statusDesc = "Customer account debited successfully"
 
@@ -172,13 +173,13 @@ func (c *Customer_accountsController) DebitAccount() {
 				}
 
 			} else {
-				logs.Error("Error updating customer account: ", err)
+
 				statusCode = "500"
 				statusDesc = "Error updating customer account: " + err.Error()
 			}
 		}
 	} else {
-		logs.Error("Error fetching customer account: ", err)
+
 		statusCode = "500"
 		statusDesc = "Error fetching customer account: " + err.Error()
 	}
@@ -187,6 +188,8 @@ func (c *Customer_accountsController) DebitAccount() {
 		StatusMessage: statusDesc,
 		Result:        &result,
 	}
+
+	observability.SetBusinessResult(c.Ctx.Request.Context(), resp.StatusCode, outcome(resp.StatusCode))
 
 	c.Data["json"] = resp
 	c.Ctx.Output.SetStatus(200)
@@ -216,8 +219,8 @@ func (c *Customer_accountsController) CreditAccount() {
 	statusDesc := "Error crediting account"
 	result := responses.CustomerAccountResponseObj{}
 
-	if custAccount, err := models.GetCustomer_accountsById(id); err == nil {
-		logs.Info("About to validate amount ", amount, " against balance ", custAccount.Balance)
+	if custAccount, err := models.GetCustomer_accountsById(c.Ctx.Request.Context(), id); err == nil {
+
 		amountFloat, _ := strconv.ParseFloat(amount, 64)
 		modifiedByInt, _ := strconv.Atoi(modifiedBy)
 		// if status, message := functions.ValidateAmount(amountFloat, custAccount.Balance); !status {
@@ -232,11 +235,8 @@ func (c *Customer_accountsController) CreditAccount() {
 		custAccount.DateModified = time.Now()
 		custAccount.ModifiedBy = modifiedByInt
 
-		logs.Info("Amount to credit is ", amountFloat)
-		logs.Info("Customer account before update is ", custAccount)
-		logs.Info("Current balance before credit is ", currentBalance)
-		logs.Info("New balance after credit will be ", custAccount.Balance)
-		if err := models.UpdateCustomer_accountsById(custAccount); err == nil {
+		if err := models.UpdateCustomer_accountsById(c.Ctx.Request.Context(), custAccount); err == nil {
+			trace.Logger(c.Ctx.Request.Context(), observability.Service).Info("account updated", "account_id", custAccount.CustomerAccountId)
 			accountHistory := models.Customer_account_history{
 				CustomerAccount: custAccount,
 				DebitAmount:     amountFloat,
@@ -248,12 +248,13 @@ func (c *Customer_accountsController) CreditAccount() {
 				ModifiedBy:      modifiedByInt,
 			}
 
-			if _, err := models.AddCustomer_account_history(&accountHistory); err != nil {
-				logs.Error("Error adding to account history: ", err)
+			if _, err := models.AddCustomer_account_history(c.Ctx.Request.Context(), &accountHistory); err != nil {
+
 				statusCode = "500"
 				statusDesc = "Error crediting account: " + err.Error()
 			} else {
-				logs.Info("Account history added successfully: ", accountHistory)
+
+				trace.Logger(c.Ctx.Request.Context(), observability.Service).Info("account history created", "account_id", custAccount.CustomerAccountId, "history_id", accountHistory.CustomerAccountHistoryId)
 				statusCode = "200"
 				statusDesc = "Customer account credited successfully"
 
@@ -270,13 +271,13 @@ func (c *Customer_accountsController) CreditAccount() {
 			}
 
 		} else {
-			logs.Error("Error updating customer account: ", err)
+
 			statusCode = "500"
 			statusDesc = "Error updating customer account: " + err.Error()
 		}
 		// }
 	} else {
-		logs.Error("Error fetching customer account: ", err)
+
 		statusCode = "500"
 		statusDesc = "Error fetching customer account: " + err.Error()
 	}
@@ -285,6 +286,8 @@ func (c *Customer_accountsController) CreditAccount() {
 		StatusMessage: statusDesc,
 		Result:        &result,
 	}
+
+	observability.SetBusinessResult(c.Ctx.Request.Context(), resp.StatusCode, outcome(resp.StatusCode))
 
 	c.Data["json"] = resp
 	c.Ctx.Output.SetStatus(200)
@@ -306,24 +309,17 @@ func (c *Customer_accountsController) UpdateBalance() {
 	v := requests.UpdateBalanceRequest{}
 	json.Unmarshal(c.Ctx.Input.RequestBody, &v)
 
-	pretty, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		logs.Error("Failed to pretty-print request body: ", err)
-	} else {
-		logs.Info("Request body:\n", string(pretty))
-	}
-
 	statusCode := "500"
 	statusDesc := "Error debiting account"
 	result := responses.CustomerAccountResponseObj{}
 
-	if custAccount, err := models.GetCustomer_accountsById(id); err == nil {
+	if custAccount, err := models.GetCustomer_accountsById(c.Ctx.Request.Context(), id); err == nil {
 		custAccount.BalanceBefore = custAccount.Balance
 		custAccount.Balance = v.Balance
 		custAccount.DateModified = time.Now()
 		custAccount.ModifiedBy = v.ModifiedBy
 
-		if err := models.UpdateCustomer_accountsById(custAccount); err == nil {
+		if err := models.UpdateCustomer_accountsById(c.Ctx.Request.Context(), custAccount); err == nil {
 			result = responses.CustomerAccountResponseObj{
 				CustomerAccountId: custAccount.CustomerAccountId,
 				AccountNumber:     custAccount.AccountNumber,
@@ -335,16 +331,17 @@ func (c *Customer_accountsController) UpdateBalance() {
 				Active:            custAccount.Active,
 			}
 
+			trace.Logger(c.Ctx.Request.Context(), observability.Service).Info("account updated", "account_id", custAccount.CustomerAccountId)
 			statusCode = "200"
 			statusDesc = "Customer account balance updated successfully"
 
 		} else {
-			logs.Error("Error updating customer account: ", err)
+
 			statusCode = "500"
 			statusDesc = "Error updating customer account: " + err.Error()
 		}
 	} else {
-		logs.Error("Error fetching customer account: ", err)
+
 		statusCode = "500"
 	}
 	resp := responses.CustomerAccountResponse{
@@ -352,6 +349,8 @@ func (c *Customer_accountsController) UpdateBalance() {
 		StatusMessage: statusDesc,
 		Result:        &result,
 	}
+
+	observability.SetBusinessResult(c.Ctx.Request.Context(), resp.StatusCode, outcome(resp.StatusCode))
 
 	c.Data["json"] = resp
 	c.Ctx.Output.SetStatus(200)
@@ -368,14 +367,14 @@ func (c *Customer_accountsController) UpdateBalance() {
 // @router /account/:accountNumber [get]
 func (c *Customer_accountsController) GetAccountByAccountNumber() {
 	accountNumberStr := c.Ctx.Input.Param(":accountNumber")
-	v, err := models.GetCustomer_accountsByAccountNumber(accountNumberStr)
+	v, err := models.GetCustomer_accountsByAccountNumber(c.Ctx.Request.Context(), accountNumberStr)
 
 	statusCode := "500"
 	statusDesc := "Error crediting account"
 	result := responses.CustomerAccountResponseObj{}
 
 	if err != nil {
-		logs.Error("Error fetching customer account: ", err)
+
 		statusCode = "500"
 		statusDesc = "Error fetching customer account: " + err.Error()
 
@@ -400,6 +399,7 @@ func (c *Customer_accountsController) GetAccountByAccountNumber() {
 		StatusMessage: statusDesc,
 		Result:        &result,
 	}
+	observability.SetBusinessResult(c.Ctx.Request.Context(), resp.StatusCode, outcome(resp.StatusCode))
 	c.Data["json"] = resp
 	c.ServeJSON()
 }
@@ -455,6 +455,7 @@ func (c *Customer_accountsController) GetAccountsByCustomerId() {
 		for _, cond := range strings.Split(v, ",") {
 			kv := strings.SplitN(cond, ":", 2)
 			if len(kv) != 2 {
+				observability.SetBusinessResult(c.Ctx.Request.Context(), "", "error")
 				c.Data["json"] = errors.New("Error: invalid query key/value pair")
 				c.ServeJSON()
 				return
@@ -464,16 +465,14 @@ func (c *Customer_accountsController) GetAccountsByCustomerId() {
 		}
 	}
 
-	logs.Info("Query map to get customer accounts is ", query)
+	if custAccounts, err := models.GetAllCustomer_accounts(c.Ctx.Request.Context(), query, fields, sortby, order, offset, limit); err != nil {
 
-	if custAccounts, err := models.GetAllCustomer_accounts(query, fields, sortby, order, offset, limit); err != nil {
-		logs.Error("Error fetching customer account: ", err)
 		statusCode = "500"
 		statusDesc = "Error fetching customer accounts: " + err.Error()
 	} else {
-		logs.Info("Customer accounts fetched are ", custAccounts)
+
 		if len(custAccounts) > 0 {
-			logs.Info("Number of customer accounts found is ", len(custAccounts))
+
 			for _, v := range custAccounts {
 				custAccount := v.(models.Customer_accounts)
 				account := responses.CustomerAccountResponseObj{
@@ -502,6 +501,7 @@ func (c *Customer_accountsController) GetAccountsByCustomerId() {
 		StatusMessage: statusDesc,
 		Result:        result,
 	}
+	observability.SetBusinessResult(c.Ctx.Request.Context(), resp.StatusCode, outcome(resp.StatusCode))
 	c.Data["json"] = resp
 	c.ServeJSON()
 
@@ -554,6 +554,7 @@ func (c *Customer_accountsController) AccountHistory() {
 		for _, cond := range strings.Split(v, ",") {
 			kv := strings.SplitN(cond, ":", 2)
 			if len(kv) != 2 {
+				observability.SetBusinessResult(c.Ctx.Request.Context(), "", "error")
 				c.Data["json"] = errors.New("Error: invalid query key/value pair")
 				c.ServeJSON()
 				return
@@ -565,21 +566,20 @@ func (c *Customer_accountsController) AccountHistory() {
 
 	query["CustomerAccount__AccountNumber"] = accountNumber
 
-	logs.Info("Query map to get customer account history is ", query)
-
 	response := responses.CustomerAccountHistoryResponse{}
 
-	l, err := models.GetAllCustomer_account_history(query, fields, sortby, order, offset, limit)
+	l, err := models.GetAllCustomer_account_history(c.Ctx.Request.Context(), query, fields, sortby, order, offset, limit)
 	if err != nil {
-		logs.Error("Error fetching account anomalies: ", err)
+
 		response = responses.CustomerAccountHistoryResponse{
 			StatusCode:    "502",
 			StatusMessage: "Error fetching account anomalies" + err.Error(),
 			Result:        nil,
 		}
+		observability.SetBusinessResult(c.Ctx.Request.Context(), response.StatusCode, outcome(response.StatusCode))
 		c.Data["json"] = response
 	} else {
-		logs.Info("Account anomalies fetched successfully")
+
 		accountHistory := []*responses.CustomerAccountHistoryData{}
 		for _, v := range l {
 			accountHistModel := v.(models.Customer_account_history)
@@ -600,6 +600,7 @@ func (c *Customer_accountsController) AccountHistory() {
 			StatusMessage: "Account anomalies fetched successfully",
 			Result:        accountHistory,
 		}
+		observability.SetBusinessResult(c.Ctx.Request.Context(), response.StatusCode, outcome(response.StatusCode))
 		c.Data["json"] = response
 	}
 	c.ServeJSON()
@@ -615,9 +616,11 @@ func (c *Customer_accountsController) AccountHistory() {
 func (c *Customer_accountsController) Delete() {
 	idStr := c.Ctx.Input.Param(":id")
 	id, _ := strconv.ParseInt(idStr, 0, 64)
-	if err := models.DeleteCustomer_accounts(id); err == nil {
+	if err := models.DeleteCustomer_accounts(c.Ctx.Request.Context(), id); err == nil {
+		observability.SetBusinessResult(c.Ctx.Request.Context(), "", "success")
 		c.Data["json"] = "OK"
 	} else {
+		observability.SetBusinessResult(c.Ctx.Request.Context(), "", "error")
 		c.Data["json"] = err.Error()
 	}
 	c.ServeJSON()

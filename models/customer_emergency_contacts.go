@@ -2,7 +2,6 @@ package models
 
 import (
 	"errors"
-	"fmt"
 	"reflect"
 	"strings"
 	"time"
@@ -125,10 +124,7 @@ func UpdateCustomer_emergency_contactsById(m *Customer_emergency_contacts) (err 
 	v := Customer_emergency_contacts{CustomerEmergencyContactId: m.CustomerEmergencyContactId}
 	// ascertain id exists in the database
 	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Update(m); err == nil {
-			fmt.Println("Number of records updated in database:", num)
-		}
+		_, err = o.Update(m)
 	}
 	return
 }
@@ -140,10 +136,7 @@ func DeleteCustomer_emergency_contacts(id int64) (err error) {
 	v := Customer_emergency_contacts{CustomerEmergencyContactId: id}
 	// ascertain id exists in the database
 	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Delete(&Customer_emergency_contacts{CustomerEmergencyContactId: id}); err == nil {
-			fmt.Println("Number of records deleted in database:", num)
-		}
+		_, err = o.Delete(&Customer_emergency_contacts{CustomerEmergencyContactId: id})
 	}
 	return
 }

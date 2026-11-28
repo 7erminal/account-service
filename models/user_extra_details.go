@@ -2,7 +2,6 @@ package models
 
 import (
 	"errors"
-	"fmt"
 	"reflect"
 	"strings"
 	"time"
@@ -135,10 +134,7 @@ func UpdateUserExtraDetailsById(m *UserExtraDetails) (err error) {
 	v := UserExtraDetails{Id: m.Id}
 	// ascertain id exists in the database
 	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Update(m); err == nil {
-			fmt.Println("Number of records updated in database:", num)
-		}
+		_, err = o.Update(m)
 	}
 	return
 }
@@ -150,10 +146,7 @@ func DeleteUserExtraDetails(id int) (err error) {
 	v := UserExtraDetails{Id: id}
 	// ascertain id exists in the database
 	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Delete(&UserExtraDetails{Id: id}); err == nil {
-			fmt.Println("Number of records deleted in database:", num)
-		}
+		_, err = o.Delete(&UserExtraDetails{Id: id})
 	}
 	return
 }

@@ -1,8 +1,9 @@
 package models
 
 import (
+	"account_service/observability"
+	"context"
 	"errors"
-	"fmt"
 	"reflect"
 	"strings"
 	"time"
@@ -28,9 +29,11 @@ func init() {
 
 // AddCustomer_account_history insert a new Customer_account_history into database and returns
 // last inserted Id on success.
-func AddCustomer_account_history(m *Customer_account_history) (id int64, err error) {
+func AddCustomer_account_history(ctx context.Context, m *Customer_account_history) (id int64, err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
 	o := orm.NewOrm()
-	id, err = o.Insert(m)
+	id, err = o.InsertWithCtx(ctx, m)
 	return
 }
 
@@ -47,8 +50,10 @@ func GetCustomer_account_historyById(id int64) (v *Customer_account_history, err
 
 // GetAllCustomer_account_history retrieves all Customer_account_history matches certain condition. Returns empty list if
 // no records exist
-func GetAllCustomer_account_history(query map[string]string, fields []string, sortby []string, order []string,
+func GetAllCustomer_account_history(ctx context.Context, query map[string]string, fields []string, sortby []string, order []string,
 	offset int64, limit int64) (ml []interface{}, err error) {
+	ctx, cancel := observability.ReadContext(ctx)
+	defer cancel()
 	o := orm.NewOrm()
 	qs := o.QueryTable(new(Customer_account_history))
 	// query k=v
@@ -98,7 +103,7 @@ func GetAllCustomer_account_history(query map[string]string, fields []string, so
 
 	var l []Customer_account_history
 	qs = qs.OrderBy(sortFields...).RelatedSel()
-	if _, err = qs.Limit(limit, offset).All(&l, fields...); err == nil {
+	if _, err = qs.Limit(limit, offset).AllWithCtx(ctx, &l, fields...); err == nil {
 		if len(fields) == 0 {
 			for _, v := range l {
 				ml = append(ml, v)
@@ -126,10 +131,7 @@ func UpdateCustomer_account_historyById(m *Customer_account_history) (err error)
 	v := Customer_account_history{CustomerAccountHistoryId: m.CustomerAccountHistoryId}
 	// ascertain id exists in the database
 	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Update(m); err == nil {
-			fmt.Println("Number of records updated in database:", num)
-		}
+		_, err = o.Update(m)
 	}
 	return
 }
@@ -141,10 +143,7 @@ func DeleteCustomer_account_history(id int64) (err error) {
 	v := Customer_account_history{CustomerAccountHistoryId: id}
 	// ascertain id exists in the database
 	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Delete(&Customer_account_history{CustomerAccountHistoryId: id}); err == nil {
-			fmt.Println("Number of records deleted in database:", num)
-		}
+		_, err = o.Delete(&Customer_account_history{CustomerAccountHistoryId: id})
 	}
 	return
 }

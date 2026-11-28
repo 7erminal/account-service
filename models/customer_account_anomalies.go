@@ -1,8 +1,9 @@
 package models
 
 import (
+	"account_service/observability"
+	"context"
 	"errors"
-	"fmt"
 	"reflect"
 	"strings"
 	"time"
@@ -31,18 +32,22 @@ func init() {
 
 // AddCustomer_account_anomalies insert a new Customer_account_anomalies into database and returns
 // last inserted Id on success.
-func AddCustomer_account_anomalies(m *Customer_account_anomalies) (id int64, err error) {
+func AddCustomer_account_anomalies(ctx context.Context, m *Customer_account_anomalies) (id int64, err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
 	o := orm.NewOrm()
-	id, err = o.Insert(m)
+	id, err = o.InsertWithCtx(ctx, m)
 	return
 }
 
 // GetCustomer_account_anomaliesById retrieves Customer_account_anomalies by Id. Returns error if
 // Id doesn't exist
-func GetCustomer_account_anomaliesById(id int64) (v *Customer_account_anomalies, err error) {
+func GetCustomer_account_anomaliesById(ctx context.Context, id int64) (v *Customer_account_anomalies, err error) {
+	ctx, cancel := observability.ReadContext(ctx)
+	defer cancel()
 	o := orm.NewOrm()
 	v = &Customer_account_anomalies{Id: id}
-	if err = o.QueryTable(new(Customer_account_anomalies)).Filter("Id", id).RelatedSel().One(v); err == nil {
+	if err = o.QueryTable(new(Customer_account_anomalies)).Filter("Id", id).RelatedSel().OneWithCtx(ctx, v); err == nil {
 		return v, nil
 	}
 	return nil, err
@@ -50,8 +55,10 @@ func GetCustomer_account_anomaliesById(id int64) (v *Customer_account_anomalies,
 
 // GetAllCustomer_account_anomalies retrieves all Customer_account_anomalies matches certain condition. Returns empty list if
 // no records exist
-func GetAllCustomer_account_anomalies(query map[string]string, fields []string, sortby []string, order []string,
+func GetAllCustomer_account_anomalies(ctx context.Context, query map[string]string, fields []string, sortby []string, order []string,
 	offset int64, limit int64) (ml []interface{}, err error) {
+	ctx, cancel := observability.ReadContext(ctx)
+	defer cancel()
 	o := orm.NewOrm()
 	qs := o.QueryTable(new(Customer_account_anomalies))
 	// query k=v
@@ -101,7 +108,7 @@ func GetAllCustomer_account_anomalies(query map[string]string, fields []string, 
 
 	var l []Customer_account_anomalies
 	qs = qs.OrderBy(sortFields...).RelatedSel()
-	if _, err = qs.Limit(limit, offset).All(&l, fields...); err == nil {
+	if _, err = qs.Limit(limit, offset).AllWithCtx(ctx, &l, fields...); err == nil {
 		if len(fields) == 0 {
 			for _, v := range l {
 				ml = append(ml, v)
@@ -124,30 +131,28 @@ func GetAllCustomer_account_anomalies(query map[string]string, fields []string, 
 
 // UpdateCustomer_account_anomalies updates Customer_account_anomalies by Id and returns error if
 // the record to be updated doesn't exist
-func UpdateCustomer_account_anomaliesById(m *Customer_account_anomalies) (err error) {
+func UpdateCustomer_account_anomaliesById(ctx context.Context, m *Customer_account_anomalies) (err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
 	o := orm.NewOrm()
 	v := Customer_account_anomalies{Id: m.Id}
 	// ascertain id exists in the database
-	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Update(m); err == nil {
-			fmt.Println("Number of records updated in database:", num)
-		}
+	if err = o.ReadWithCtx(ctx, &v); err == nil {
+		_, err = o.UpdateWithCtx(ctx, m)
 	}
 	return
 }
 
 // DeleteCustomer_account_anomalies deletes Customer_account_anomalies by Id and returns error if
 // the record to be deleted doesn't exist
-func DeleteCustomer_account_anomalies(id int64) (err error) {
+func DeleteCustomer_account_anomalies(ctx context.Context, id int64) (err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
 	o := orm.NewOrm()
 	v := Customer_account_anomalies{Id: id}
 	// ascertain id exists in the database
-	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Delete(&Customer_account_anomalies{Id: id}); err == nil {
-			fmt.Println("Number of records deleted in database:", num)
-		}
+	if err = o.ReadWithCtx(ctx, &v); err == nil {
+		_, err = o.DeleteWithCtx(ctx, &Customer_account_anomalies{Id: id})
 	}
 	return
 }

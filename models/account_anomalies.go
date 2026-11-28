@@ -2,7 +2,6 @@ package models
 
 import (
 	"errors"
-	"fmt"
 	"reflect"
 	"strings"
 	"time"
@@ -129,10 +128,7 @@ func UpdateAccount_anomaliesById(m *Account_anomalies) (err error) {
 	v := Account_anomalies{Id: m.Id}
 	// ascertain id exists in the database
 	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Update(m); err == nil {
-			fmt.Println("Number of records updated in database:", num)
-		}
+		_, err = o.Update(m)
 	}
 	return
 }
@@ -144,10 +140,7 @@ func DeleteAccount_anomalies(id int64) (err error) {
 	v := Account_anomalies{Id: id}
 	// ascertain id exists in the database
 	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Delete(&Account_anomalies{Id: id}); err == nil {
-			fmt.Println("Number of records deleted in database:", num)
-		}
+		_, err = o.Delete(&Account_anomalies{Id: id})
 	}
 	return
 }

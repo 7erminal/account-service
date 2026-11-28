@@ -1,28 +1,35 @@
 package main
 
 import (
+	"context"
+	"os"
+
+	"account_service/observability"
 	_ "account_service/routers"
 
 	"github.com/beego/beego/v2/client/orm"
-	"github.com/beego/beego/v2/core/logs"
 	beego "github.com/beego/beego/v2/server/web"
 	_ "github.com/go-sql-driver/mysql"
+	trace "github.com/msys/go-common/trace"
 )
 
 func main() {
+	observability.Configure()
 	sqlConn, err := beego.AppConfig.String("sqlconn")
 	if err != nil {
-		logs.Error("%s", err)
+		trace.Logger(context.Background(), observability.Service).Error("missing database configuration")
+		os.Exit(1)
 	}
-
-	logs.SetLogger(logs.AdapterFile, `{"filename":"../logs/account_service.log"}`)
-	orm.RegisterDataBase("default", "mysql", sqlConn)
+	if err := orm.RegisterDataBase("default", "mysql", sqlConn); err != nil {
+		trace.Logger(context.Background(), observability.Service).Error("database registration failed")
+		os.Exit(1)
+	}
 	if beego.BConfig.RunMode == "dev" {
 		beego.BConfig.WebConfig.DirectoryIndex = true
 		beego.BConfig.WebConfig.StaticDir["/swagger"] = "swagger"
 	}
-	orm.Debug = true
-
-	// orm.DebugLog = orm.NewLog(logs.NewLogger(10000))
-	beego.Run()
+	// ORM debug may disclose SQL parameters: never enable it, including in production.
+	orm.Debug = false
+	beego.InsertFilter("/*", beego.BeforeRouter, observability.BeforeRouter)
+	beego.RunWithMiddleWares("", observability.Middleware)
 }
