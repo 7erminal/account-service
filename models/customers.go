@@ -1,6 +1,8 @@
 package models
 
 import (
+	"account_service/observability"
+	"context"
 	"errors"
 	"fmt"
 	"reflect"
@@ -52,27 +54,29 @@ func AddCustomer(m *Customers) (id int64, err error) {
 
 // GetCustomersById retrieves Customers by Id. Returns error if
 // Id doesn't exist
-func GetCustomerById(id int64) (v *Customers, err error) {
+func GetCustomerById(ctx context.Context, id int64) (v *Customers, err error) {
+	ctx, cancel := observability.ReadContext(ctx)
+	defer cancel()
 	o := orm.NewOrm()
 	v = &Customers{CustomerId: id}
 	qs := o.QueryTable(new(Customers))
-	if err = qs.Filter("CustomerId", id).RelatedSel().One(v); err == nil {
-		_, err = o.LoadRelated(v, "EmergencyContacts")
+	if err = qs.Filter("CustomerId", id).RelatedSel().OneWithCtx(ctx, v); err == nil {
+		_, err = o.LoadRelatedWithCtx(ctx, v, "EmergencyContacts")
 		if err != nil {
-			logs.Error("Error loading related EmergencyContacts: ", err)
+
 		} else {
-			logs.Info("EmergencyContacts loaded successfully")
+
 			// fmt.Printf("Emergency contacts of customers: %T\n", v)
 			// fmt.Printf("Emergency contacts of customers: %v\n", v.EmergencyContacts)
 			// for _, ec := range v.EmergencyContacts {
 			// 	fmt.Printf("Emergency contact: %v\n", ec)
 			// }
 		}
-		_, err = o.LoadRelated(v, "Guarantors")
+		_, err = o.LoadRelatedWithCtx(ctx, v, "Guarantors")
 		if err != nil {
-			logs.Error("Error loading related Guarantors: ", err)
+
 		}
-		logs.Info("Guarantors loaded successfully")
+
 		return v, nil
 	}
 	return nil, err
@@ -404,10 +408,7 @@ func UpdateCustomerById(m *Customers) (err error) {
 	v := Customers{CustomerId: m.CustomerId}
 	// ascertain id exists in the database
 	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Update(m); err == nil {
-			fmt.Println("Number of records updated in database:", num)
-		}
+		_, err = o.Update(m)
 	}
 	return
 }
@@ -419,10 +420,7 @@ func DeleteCustomer(id int64) (err error) {
 	v := Customers{CustomerId: id}
 	// ascertain id exists in the database
 	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Delete(&Customers{CustomerId: id}); err == nil {
-			fmt.Println("Number of records deleted in database:", num)
-		}
+		_, err = o.Delete(&Customers{CustomerId: id})
 	}
 	return
 }

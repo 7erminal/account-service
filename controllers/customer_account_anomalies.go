@@ -2,15 +2,16 @@ package controllers
 
 import (
 	"account_service/models"
+	"account_service/observability"
 	"account_service/structs/requests"
 	"account_service/structs/responses"
 	"encoding/json"
 	"errors"
+	trace "github.com/msys/go-common/trace"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/beego/beego/v2/core/logs"
 	beego "github.com/beego/beego/v2/server/web"
 )
 
@@ -45,7 +46,7 @@ func (c *Customer_account_anomaliesController) Post() {
 		Result:        nil,
 	}
 
-	if account, err := models.GetCustomer_accountsByAccountNumber(v.AccountNumber); err != nil {
+	if account, err := models.GetCustomer_accountsByAccountNumber(c.Ctx.Request.Context(), v.AccountNumber); err != nil {
 		c.Data["json"] = err.Error()
 
 		response = responses.CustomerAccountAnomalyResponse{
@@ -53,6 +54,7 @@ func (c *Customer_account_anomaliesController) Post() {
 			StatusMessage: "Account not found" + err.Error(),
 			Result:        nil,
 		}
+		observability.SetBusinessResult(c.Ctx.Request.Context(), response.StatusCode, outcome(response.StatusCode))
 		c.Data["json"] = response
 	} else {
 		statement := v.Desc
@@ -70,7 +72,8 @@ func (c *Customer_account_anomaliesController) Post() {
 			ModifiedBy:     v.ModifiedBy,
 			Active:         v.Active,
 		}
-		if _, err := models.AddCustomer_account_anomalies(&accountAnomaly); err == nil {
+		if _, err := models.AddCustomer_account_anomalies(c.Ctx.Request.Context(), &accountAnomaly); err == nil {
+			trace.Logger(c.Ctx.Request.Context(), observability.Service).Info("anomaly created", "account_id", account.CustomerAccountId, "anomaly_id", accountAnomaly.Id)
 			response = responses.CustomerAccountAnomalyResponse{
 				StatusCode:    "200",
 				StatusMessage: "Account anomaly created successfully",
@@ -78,16 +81,17 @@ func (c *Customer_account_anomaliesController) Post() {
 			}
 
 			c.Ctx.Output.SetStatus(200)
+			observability.SetBusinessResult(c.Ctx.Request.Context(), response.StatusCode, outcome(response.StatusCode))
 			c.Data["json"] = response
 		} else {
 			// c.Data["json"] = err.Error()
-			logs.Error("Error creating account anomaly: ", err)
 
 			response = responses.CustomerAccountAnomalyResponse{
 				StatusCode:    "502",
 				StatusMessage: "Account anomaly creation failed" + err.Error(),
 				Result:        nil,
 			}
+			observability.SetBusinessResult(c.Ctx.Request.Context(), response.StatusCode, outcome(response.StatusCode))
 			c.Data["json"] = response
 		}
 	}
@@ -106,23 +110,24 @@ func (c *Customer_account_anomaliesController) GetOne() {
 	id, _ := strconv.ParseInt(idStr, 0, 64)
 
 	response := responses.CustomerAccountAnomalyResponse{}
-	v, err := models.GetCustomer_account_anomaliesById(id)
+	v, err := models.GetCustomer_account_anomaliesById(c.Ctx.Request.Context(), id)
 	if err != nil {
-		logs.Error("Error fetching account anomaly: ", err)
+
 		response = responses.CustomerAccountAnomalyResponse{
 			StatusCode:    "502",
 			StatusMessage: "Error fetching account anomaly" + err.Error(),
 			Result:        nil,
 		}
+		observability.SetBusinessResult(c.Ctx.Request.Context(), response.StatusCode, outcome(response.StatusCode))
 		c.Data["json"] = response
 	} else {
-		logs.Info("Account anomaly fetched successfully")
 
 		response = responses.CustomerAccountAnomalyResponse{
 			StatusCode:    "200",
 			StatusMessage: "Account anomaly fetched successfully",
 			Result:        v,
 		}
+		observability.SetBusinessResult(c.Ctx.Request.Context(), response.StatusCode, outcome(response.StatusCode))
 		c.Data["json"] = response
 	}
 	c.ServeJSON()
@@ -173,6 +178,7 @@ func (c *Customer_account_anomaliesController) GetAll() {
 		for _, cond := range strings.Split(v, ",") {
 			kv := strings.SplitN(cond, ":", 2)
 			if len(kv) != 2 {
+				observability.SetBusinessResult(c.Ctx.Request.Context(), "", "error")
 				c.Data["json"] = errors.New("Error: invalid query key/value pair")
 				c.ServeJSON()
 				return
@@ -184,17 +190,18 @@ func (c *Customer_account_anomaliesController) GetAll() {
 
 	response := responses.CustomerAccountAnomaliesResponse{}
 
-	l, err := models.GetAllCustomer_account_anomalies(query, fields, sortby, order, offset, limit)
+	l, err := models.GetAllCustomer_account_anomalies(c.Ctx.Request.Context(), query, fields, sortby, order, offset, limit)
 	if err != nil {
-		logs.Error("Error fetching account anomalies: ", err)
+
 		response = responses.CustomerAccountAnomaliesResponse{
 			StatusCode:    "502",
 			StatusMessage: "Error fetching account anomalies" + err.Error(),
 			Result:        nil,
 		}
+		observability.SetBusinessResult(c.Ctx.Request.Context(), response.StatusCode, outcome(response.StatusCode))
 		c.Data["json"] = response
 	} else {
-		logs.Info("Account anomalies fetched successfully")
+
 		accountAnomaly := []models.Customer_account_anomalies{}
 		for _, v := range l {
 			accountAnomaly = append(accountAnomaly, v.(models.Customer_account_anomalies))
@@ -205,6 +212,7 @@ func (c *Customer_account_anomaliesController) GetAll() {
 			StatusMessage: "Account anomalies fetched successfully",
 			Result:        &accountAnomaly,
 		}
+		observability.SetBusinessResult(c.Ctx.Request.Context(), response.StatusCode, outcome(response.StatusCode))
 		c.Data["json"] = response
 	}
 	c.ServeJSON()
@@ -223,9 +231,11 @@ func (c *Customer_account_anomaliesController) Put() {
 	id, _ := strconv.ParseInt(idStr, 0, 64)
 	v := models.Customer_account_anomalies{Id: id}
 	json.Unmarshal(c.Ctx.Input.RequestBody, &v)
-	if err := models.UpdateCustomer_account_anomaliesById(&v); err == nil {
+	if err := models.UpdateCustomer_account_anomaliesById(c.Ctx.Request.Context(), &v); err == nil {
+		observability.SetBusinessResult(c.Ctx.Request.Context(), "", "success")
 		c.Data["json"] = "OK"
 	} else {
+		observability.SetBusinessResult(c.Ctx.Request.Context(), "", "error")
 		c.Data["json"] = err.Error()
 	}
 	c.ServeJSON()
@@ -241,9 +251,11 @@ func (c *Customer_account_anomaliesController) Put() {
 func (c *Customer_account_anomaliesController) Delete() {
 	idStr := c.Ctx.Input.Param(":id")
 	id, _ := strconv.ParseInt(idStr, 0, 64)
-	if err := models.DeleteCustomer_account_anomalies(id); err == nil {
+	if err := models.DeleteCustomer_account_anomalies(c.Ctx.Request.Context(), id); err == nil {
+		observability.SetBusinessResult(c.Ctx.Request.Context(), "", "success")
 		c.Data["json"] = "OK"
 	} else {
+		observability.SetBusinessResult(c.Ctx.Request.Context(), "", "error")
 		c.Data["json"] = err.Error()
 	}
 	c.ServeJSON()

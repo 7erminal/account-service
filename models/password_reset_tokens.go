@@ -2,7 +2,6 @@ package models
 
 import (
 	"errors"
-	"fmt"
 	"reflect"
 	"strings"
 	"time"
@@ -128,10 +127,7 @@ func UpdatePasswordResetTokensById(m *PasswordResetTokens) (err error) {
 	v := PasswordResetTokens{Id: m.Id}
 	// ascertain id exists in the database
 	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Update(m); err == nil {
-			fmt.Println("Number of records updated in database:", num)
-		}
+		_, err = o.Update(m)
 	}
 	return
 }
@@ -143,10 +139,7 @@ func DeletePasswordResetTokens(id int) (err error) {
 	v := PasswordResetTokens{Id: id}
 	// ascertain id exists in the database
 	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Delete(&PasswordResetTokens{Id: id}); err == nil {
-			fmt.Println("Number of records deleted in database:", num)
-		}
+		_, err = o.Delete(&PasswordResetTokens{Id: id})
 	}
 	return
 }

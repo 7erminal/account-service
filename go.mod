@@ -27,3 +27,7 @@ require (
 	google.golang.org/protobuf v1.34.2 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
+
+require github.com/msys/go-common v0.1.0
+
+replace github.com/msys/go-common => ./go-common
